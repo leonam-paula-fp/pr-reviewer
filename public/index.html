@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PR Reviewer</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="busy" aria-hidden="true"></div>
+    <header class="top">
+      <h1>PR Reviewer</h1>
+      <span id="who" class="dim"></span>
+      <span class="spacer"></span>
+      <span id="fetched" class="dim"></span>
+      <button id="refresh" class="btn">Refresh</button>
+    </header>
+    <main>
+      <aside id="inbox" aria-label="Pull requests"></aside>
+      <div id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the pull request list" title="Drag to resize · double-click to reset" tabindex="0"></div>
+      <section id="detail" aria-live="polite"></section>
+    </main>
+    <div id="modal" hidden></div>
+    <div id="toast" hidden></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

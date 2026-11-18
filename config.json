@@ -1,0 +1,14 @@
+{
+  "repo": "owner/repo",
+  "ghUser": "",
+  "port": 4777,
+  "reviewsDir": "~/.claude/pr-reviews",
+  "claude": {
+    "command": "claude",
+    "configDir": "~/.claude",
+    "cwd": "~/path/to/repo-checkout",
+    "skill": "pr-review",
+    "extraArgs": ["--permission-mode", "auto"],
+    "timeoutMinutes": 30
+  }
+}
