@@ -103,6 +103,47 @@ suggestion; you always choose your own.
 Without any review files the app still works as an inbox and for posting a verdict with
 a note.
 
+## How it connects to Claude
+
+The app never calls an AI API and holds no API key. It touches Claude in two places.
+
+**Reading review files.** The app parses whatever Markdown files are in `reviewsDir`.
+It does not care what wrote them: a scheduled routine, a review you ran by hand, or the
+button below.
+
+**The *Review with Claude* button.** The server starts the `claude` command line as a
+background process:
+
+- It runs `claude -p "<prompt>"` with the arguments in `claude.extraArgs`.
+- It sets `CLAUDE_CONFIG_DIR` to `claude.configDir`, so the run uses that profile's
+  sign-in, plugins and skills.
+- It runs in `claude.cwd`, a checkout of the repository, so Claude can read the code.
+- The prompt asks for the skill named in `claude.skill` on that PR, and tells Claude
+  not to ask questions, not to change the working tree and not to post to GitHub.
+- Output goes to a log in `data/jobs/`, which the page polls to show progress. When
+  the process exits, the app re-reads `reviewsDir` and the new findings appear.
+
+The skill is found and run by Claude Code, not by the app, so the button only works if
+that profile is signed in and has the skill installed. If the run fails, the page
+offers the prompt to copy and run yourself.
+
+If you normally start Claude through a shell alias that sets a config folder, for
+example:
+
+```bash
+alias claude-work='CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude'
+```
+
+the app cannot use the alias. Leave `claude.command` as `claude` and put the folder in
+`claude.configDir`:
+
+```json
+{ "claude": { "configDir": "~/.claude-work" } }
+```
+
+Claude only writes review files. Posting is always done by the app, after you tick and
+confirm.
+
 ## Posting safely
 
 Two rules shaped the posting flow: never post a comment you did not select, and never
