@@ -13,21 +13,22 @@ import { createStore, expandHome } from "./lib/store.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const config = loadConfig(root);
-const problems = configProblems(config);
+const demo = process.argv.includes("--demo") ? (await import("./demo/demo.mjs")).createDemo() : null;
+const problems = demo ? [] : configProblems(config);
 if (problems.length) {
   console.error(`Set these in config.local.json (next to config.json):\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   process.exit(1);
 }
 const port = Number(process.env.PORT ?? config.port);
-const dataDir = join(root, "data");
+const dataDir = demo?.dataDir ?? join(root, "data");
 
 const claudeEnv = { ...process.env, CLAUDE_CONFIG_DIR: expandHome(config.claude.configDir) };
 delete claudeEnv.GH_TOKEN;
 delete claudeEnv.GITHUB_TOKEN;
 
-const store = createStore({ reviewsDir: config.reviewsDir, dataDir });
-const github = createGithub({ repo: config.repo, ghUser: config.ghUser });
-const runner = createRunner({
+const store = createStore({ reviewsDir: demo?.reviewsDir ?? config.reviewsDir, dataDir });
+const github = demo?.github ?? createGithub({ repo: config.repo, ghUser: config.ghUser });
+const runner = demo?.runner ?? createRunner({
   command: config.claude.command,
   args: config.claude.extraArgs ?? [],
   cwd: expandHome(config.claude.cwd),

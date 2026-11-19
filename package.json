@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs --open",
+    "demo": "PORT=4778 node server.mjs --demo --open",
     "test": "node --test test/"
   }
 }

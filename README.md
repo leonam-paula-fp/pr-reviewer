@@ -54,6 +54,16 @@ npm start
 
 Stop it with Ctrl-C. The server refuses to start until `repo` and `ghUser` are set.
 
+### Try it without any setup
+
+```bash
+npm run demo
+```
+
+This opens the app on port 4778 with made-up pull requests. Nothing is read from or
+sent to GitHub, and *Review with Claude* is simulated, so you can tick, post and
+explore freely. It needs no `config.local.json`.
+
 ## Configuration
 
 `config.json` holds the defaults. Anything you put in `config.local.json` overrides it
@@ -195,5 +205,6 @@ picks up changes; changes to `server.mjs` or `lib/` need a restart.
 | `server.mjs` | HTTP server and routes |
 | `lib/` | GitHub access, review file parser, diff anchoring, posting guards, Claude runner |
 | `public/` | The page: plain HTML, CSS and JavaScript |
+| `demo/` | Made-up data for `npm run demo`, and the script that records the demo video (needs `playwright-core`) |
 | `test/` | `node:test` suites |
 | `docs/design.md` | Why it is built the way it is |
