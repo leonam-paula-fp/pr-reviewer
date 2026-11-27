@@ -10,6 +10,10 @@
     <div id="busy" aria-hidden="true"></div>
     <header class="top">
       <h1>PR Reviewer</h1>
+      <div id="mode" class="seg mode" role="group" aria-label="View">
+        <button data-mode="review" aria-pressed="true">To review</button>
+        <button data-mode="mine" aria-pressed="false">My PRs</button>
+      </div>
       <span id="who" class="dim"></span>
       <span class="spacer"></span>
       <span id="fetched" class="dim"></span>

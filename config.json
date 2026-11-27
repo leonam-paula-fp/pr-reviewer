@@ -8,7 +8,12 @@
     "configDir": "~/.claude",
     "cwd": "~/path/to/repo-checkout",
     "skill": "pr-review",
+    "addressSkill": "",
     "extraArgs": ["--permission-mode", "auto"],
     "timeoutMinutes": 30
+  },
+  "myPrs": {
+    "reviewers": [],
+    "assignSelf": true
   }
 }

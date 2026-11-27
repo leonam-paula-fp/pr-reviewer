@@ -12,7 +12,7 @@ const STATE_TEXT = { APPROVED: "approved", CHANGES_REQUESTED: "changes requested
 const STATE_TONE = { APPROVED: "green", CHANGES_REQUESTED: "red", COMMENTED: "", DISMISSED: "" };
 const SEV_TONE = { critical: "red", high: "red", medium: "amber", low: "" };
 
-const state = { inbox: null, filter: "", number: null, detail: null, loading: false, ui: {}, editing: new Set(), pollTimer: null };
+const state = { inbox: null, filter: "", number: null, detail: null, loading: false, ui: {}, editing: new Set(), pollTimer: null, mode: "review", mine: null, mineFilter: "" };
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,7 +26,7 @@ const h = (tag, attrs = {}, ...children) => {
     else if (value === true) el.setAttribute(key, "");
     else el.setAttribute(key, value);
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child == null || child === false) continue;
     el.append(child.nodeType ? child : document.createTextNode(String(child)));
   }
@@ -267,6 +267,7 @@ const searchNode = () => {
 };
 
 const renderInbox = () => {
+  if (state.mode === "mine") return renderMineList();
   const root = $("inbox");
   const scroll = root.scrollTop;
   const search = searchNode();
@@ -447,6 +448,7 @@ const jobNotice = (detail) => {
 };
 
 const renderDetail = () => {
+  if (state.mode === "mine") return renderMineDetail();
   const root = $("detail");
   if (state.loading && !state.detail) {
     renderDetail.shown = null;
@@ -781,9 +783,15 @@ const openPreview = async () => {
 /* ---------- boot ---------- */
 
 $("refresh").addEventListener("click", async () => {
+  if (state.mode === "mine") {
+    await loadMine(true);
+    if (state.number) reloadMineDetail();
+    return;
+  }
   await loadInbox(true);
   if (state.number) reloadDetail();
 });
+for (const button of $("mode").querySelectorAll("button")) button.addEventListener("click", () => setMode(button.dataset.mode));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("modal").hidden && !$("modal").querySelector(".foot .btn:disabled")) closeModal();
 });
@@ -835,8 +843,371 @@ resizer.addEventListener("keydown", (e) => {
   setInboxWidth($("inbox").offsetWidth + (e.key === "ArrowRight" ? 24 : -24));
 });
 
-renderDetail();
-renderInbox();
-await loadInbox();
-const fromHash = Number(location.hash.slice(1));
-if (fromHash && state.inbox?.prs.some((pr) => pr.number === fromHash)) openPr(fromHash);
+const hashMatch = location.hash.match(/^#(mine\/)?(\d+)?$/);
+let savedMode = "review";
+try {
+  savedMode = localStorage.getItem("mode") === "mine" ? "mine" : "review";
+} catch {
+  /* storage is a convenience only */
+}
+const startMode = hashMatch ? (hashMatch[1] ? "mine" : location.hash.length > 1 ? "review" : savedMode) : savedMode;
+const fromHash = Number(hashMatch?.[2]);
+
+/* ---------- my PRs ---------- */
+
+const CI_TEXT = { fail: "CI failing", pending: "CI running", pass: "CI passing", none: "No checks" };
+const CI_TONE = { fail: "red", pending: "blue", pass: "green", none: "" };
+const DECISION = { APPROVED: ["Approved", "green"], CHANGES_REQUESTED: ["Changes requested", "red"], REVIEW_REQUIRED: ["Review required", ""] };
+const MINE_GROUPS = [
+  ["action", "Needs you"],
+  ["waiting", "Waiting on reviewers"],
+  ["ready", "Approved, ready to merge"],
+  ["draft", "Drafts"],
+];
+const JOB_TEXT = { address: "Addressing comments…", ci: "Fixing CI…", conflicts: "Resolving conflicts…", review: "Reviewing…" };
+
+const setMode = async (mode, { open = null } = {}) => {
+  clearTimeout(state.pollTimer);
+  state.mode = mode;
+  state.number = null;
+  state.detail = null;
+  state.detailError = null;
+  renderDetail.shown = null;
+  try {
+    localStorage.setItem("mode", mode);
+  } catch {
+    /* storage is a convenience only */
+  }
+  for (const button of $("mode").querySelectorAll("button")) {
+    const on = button.dataset.mode === mode;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
+  $("who").textContent = "";
+  $("fetched").textContent = "";
+  history.replaceState(null, "", mode === "mine" ? "#mine" : "#");
+  renderInbox();
+  renderDetail();
+  if (mode === "mine") {
+    await loadMine();
+    if (open && state.mine?.prs.some((pr) => pr.number === open)) openMine(open);
+  } else {
+    await loadInbox();
+    if (open && state.inbox?.prs.some((pr) => pr.number === open)) openPr(open);
+  }
+};
+
+const loadMine = async (refresh = false) => {
+  $("refresh").disabled = true;
+  $("refresh").classList.add("busy");
+  try {
+    state.mine = await api(`/api/mine${refresh ? "?refresh=1" : ""}`);
+    state.mineError = null;
+  } catch (error) {
+    state.mineError = error.code === "server_down" ? error.message : `Could not read GitHub: ${error.message}`;
+    if (state.mine) toast(state.mineError);
+  }
+  $("refresh").disabled = false;
+  $("refresh").classList.remove("busy");
+  renderInbox();
+};
+
+const minePills = (pr) => {
+  const s = pr.status;
+  return [
+    pr.job && pill(JOB_TEXT[pr.job] ?? "Claude working…", "blue"),
+    s.ci !== "none" && pill(s.ci === "fail" ? `${s.failing.length} check${s.failing.length === 1 ? "" : "s"} failing` : CI_TEXT[s.ci], CI_TONE[s.ci]),
+    s.conflicts && pill("Conflicts", "red"),
+    s.behind && pill("Behind base", "amber"),
+    s.awaitingMe > 0 && pill(`${s.awaitingMe} comment${s.awaitingMe === 1 ? "" : "s"} to answer`, "amber"),
+    s.awaitingMe === 0 && s.openThreads.length > 0 && pill(`${s.openThreads.length} open thread${s.openThreads.length === 1 ? "" : "s"}`, "", "You replied last"),
+    DECISION[s.reviewDecision] && s.reviewDecision !== "REVIEW_REQUIRED" && pill(...DECISION[s.reviewDecision]),
+    pr.reviews.filter((r) => r.state === "APPROVED").map((r) => pill(`${r.login} ✓`, "green", `${r.login} approved`)),
+    s.missingReviewers.length > 0 && pill(`${s.missingReviewers.length} reviewer${s.missingReviewers.length === 1 ? "" : "s"} missing`, "", s.missingReviewers.map((l) => `@${l}`).join(", ")),
+    s.needsAssign && pill("Not assigned", "", "You are not an assignee"),
+    pr.baseRef !== "master" && pill(`→ ${pr.baseRef}`, "", "Base branch is not master"),
+  ];
+};
+
+let mineSearch = null;
+const renderMineList = () => {
+  const root = $("inbox");
+  const scroll = root.scrollTop;
+  mineSearch ??= h("div", { class: "search" },
+    h("input", {
+      type: "search",
+      placeholder: "Filter by number, title or branch",
+      oninput: (e) => {
+        state.mineFilter = e.target.value;
+        const input = e.target;
+        const caret = [input.selectionStart, input.selectionEnd];
+        renderMineList();
+        input.focus();
+        input.setSelectionRange(...caret);
+      },
+    }),
+  );
+  if (!state.mine) {
+    root.replaceChildren(mineSearch, ...(state.mineError ? [h("div", { class: "empty" }, state.mineError)] : skeleton(8, "row")));
+    return;
+  }
+  const needle = state.mineFilter.trim().toLowerCase();
+  const visible = state.mine.prs.filter((pr) => !needle || `#${pr.number} ${pr.title} ${pr.headRef}`.toLowerCase().includes(needle));
+  const nodes = [mineSearch];
+  for (const [id, label] of MINE_GROUPS) {
+    const prs = visible.filter((pr) => pr.status.group === id);
+    if (!prs.length) continue;
+    nodes.push(h("div", { class: "group" }, `${label} · ${prs.length}`));
+    for (const pr of prs) {
+      nodes.push(
+        h("button", { class: `row ${pr.number === state.number ? "selected" : ""}`, onclick: () => openMine(pr.number) },
+          h("div", { class: "title" }, h("span", { class: "num" }, `#${pr.number} `), pr.title),
+          h("div", { class: "meta" }, `${pr.headRef} · updated ${ago(pr.updatedAt)}`),
+          h("div", { class: "pills" }, minePills(pr)),
+        ),
+      );
+    }
+  }
+  const total = state.mine.prs.length;
+  if (nodes.length === 1) nodes.push(h("div", { class: "empty" }, total ? "Nothing matches." : "You have no open PRs."));
+  root.replaceChildren(...nodes);
+  root.scrollTop = scroll;
+  const needYou = state.mine.prs.filter((pr) => pr.status.group === "action").length;
+  $("who").textContent = `@${state.mine.me} · ${total} open PR${total === 1 ? "" : "s"}${needYou ? `, ${needYou} need you` : ""}`;
+  $("fetched").textContent = `GitHub read ${ago(new Date(state.mine.fetchedAt).toISOString())}`;
+};
+
+const openMine = async (number) => {
+  clearTimeout(state.pollTimer);
+  state.number = number;
+  state.detail = null;
+  state.detailError = null;
+  state.loading = true;
+  history.replaceState(null, "", `#mine/${number}`);
+  renderInbox();
+  renderDetail();
+  await reloadMineDetail();
+};
+
+const reloadMineDetail = async () => {
+  const number = state.number;
+  if (!number || state.mode !== "mine") return;
+  try {
+    const detail = await api(`/api/mine/${number}`);
+    if (state.number !== number || state.mode !== "mine") return;
+    state.detail = detail;
+    state.detailError = null;
+  } catch (error) {
+    if (state.number !== number) return;
+    state.detailError = `Could not load #${number}: ${error.message}`;
+  }
+  state.loading = false;
+  renderDetail();
+  if (state.detail?.job?.status === "running") pollMineJob(number);
+};
+
+const pollMineJob = (number) => {
+  clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(async () => {
+    if (state.number !== number || state.mode !== "mine") return;
+    try {
+      const { job } = await api(`/api/pr/${number}/job`);
+      if (job?.status === "running") {
+        state.detail.job = job;
+        renderDetail();
+        pollMineJob(number);
+      } else {
+        await Promise.all([reloadMineDetail(), loadMine(true)]);
+        if (job?.status === "done") toast(`Claude finished on #${number}. Its summary is at the top of the PR.`);
+      }
+    } catch {
+      pollMineJob(number);
+    }
+  }, 5000);
+};
+
+const act = async (action, button) => {
+  const number = state.number;
+  if (button) {
+    button.disabled = true;
+    button.classList.add("busy");
+  }
+  try {
+    const result = await api(`/api/mine/${number}/${action}`, {});
+    if (result.job) {
+      state.detail.job = result.job;
+      renderDetail();
+      loadMine();
+      pollMineJob(number);
+      return;
+    }
+    toast(result.message);
+    await Promise.all([reloadMineDetail(), loadMine(true)]);
+  } catch (error) {
+    toast(error.message, 9000);
+    if (button) {
+      button.disabled = false;
+      button.classList.remove("busy");
+    }
+  }
+};
+
+const confirmTask = (action, what) => {
+  const { pr, tasks } = state.detail;
+  const go = h("button", { class: "btn primary", onclick: () => { closeModal(); act(action); } }, `Start: ${tasks[action]}`);
+  $("modal").replaceChildren(
+    h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": tasks[action] },
+      h("h3", {}, `${tasks[action]} on #${pr.number}`),
+      h("div", { class: "scroll" },
+        h("p", {}, what),
+        h("p", {}, "Claude works in a separate worktree, commits, and pushes to ", h("code", {}, pr.headRef), ". It does not force-push, merge, or post, reply to or resolve anything on GitHub."),
+        h("p", { class: "dim" }, "It runs in the background. You can leave this page; come back for its summary."),
+      ),
+      h("div", { class: "foot" }, h("span", { class: "spacer" }), h("button", { class: "btn", onclick: closeModal }, "Cancel"), go),
+    ),
+  );
+  $("modal").hidden = false;
+  go.focus();
+};
+
+const card = (title, tone, ...children) => h("div", { class: `card ${tone}` }, h("div", { class: "card-title" }, title), ...children);
+
+const mineJobNotice = (job, tasks) => {
+  if (!job) return null;
+  const label = tasks[job.kind] ?? "Review";
+  if (job.status === "running") {
+    return h("div", { class: "notice blue" },
+      h("strong", {}, `Claude: ${label.toLowerCase()}…`),
+      h("span", { class: "dim" }, `started ${ago(new Date(job.startedAt).toISOString())} · ${job.progress.steps} step${job.progress.steps === 1 ? "" : "s"}`),
+      (job.progress.last || job.progress.lastText) && h("pre", {}, [job.progress.last, job.progress.lastText].filter(Boolean).join("\n")),
+    );
+  }
+  if (job.status === "failed") {
+    return h("div", { class: "notice red" },
+      h("strong", {}, `${label} did not finish.`),
+      h("span", {}, job.error?.message ?? ""),
+      h("span", { class: "dim" }, `Log: ${job.logFile}`),
+    );
+  }
+  return h("details", { class: "notice green summary", open: true },
+    h("summary", {}, h("strong", {}, `${label}: Claude finished ${ago(new Date(job.endedAt).toISOString())}`)),
+    job.progress.result && h("div", { class: "content", html: blockMd(job.progress.result) }),
+    h("div", { class: "dim" }, `Log: ${job.logFile}`),
+  );
+};
+
+const renderMineDetail = () => {
+  const root = $("detail");
+  if (state.loading && !state.detail) {
+    renderDetail.shown = null;
+    return root.replaceChildren(h("div", { class: "head" }, skeleton(1, "title")), h("div", { class: "body" }, skeleton(4, "card")));
+  }
+  root.classList.toggle("enter", Boolean(state.detail) && renderDetail.shown !== state.detail.pr.number);
+  renderDetail.shown = state.detail?.pr.number ?? null;
+  if (state.detailError) return root.replaceChildren(h("div", { class: "empty" }, state.detailError));
+  if (!state.detail) return root.replaceChildren(h("div", { class: "empty" }, "Pick one of your pull requests on the left."));
+
+  const scroll = root.scrollTop;
+  const { pr, job, tasks, team, me } = state.detail;
+  const s = pr.status;
+  const running = job?.status === "running";
+  const taskButton = (action, text, what, primary = false) =>
+    h("button", { class: `btn ${primary ? "primary" : ""}`, disabled: running || undefined, title: running ? "Claude is already working on this PR" : null, onclick: () => confirmTask(action, what) }, text);
+  const actionButton = (action, text, { primary = false, disabled = false, title = null } = {}) =>
+    h("button", { class: `btn ${primary ? "primary" : ""}`, disabled: disabled || undefined, title, onclick: (e) => act(action, e.currentTarget) }, text);
+
+  const head = h("div", { class: "head" },
+    h("h2", {}, h("a", { href: pr.url, target: "_blank", rel: "noreferrer" }, `#${pr.number}`), ` ${pr.title}`),
+    h("div", { class: "dim" },
+      h("code", {}, pr.headRef), " → ", h("code", {}, pr.baseRef),
+      ` · ${pr.changedFiles} files +${pr.additions}/−${pr.deletions} · head `, h("code", {}, pr.headSha.slice(0, 7)), " · ",
+      h("a", { href: pr.url, target: "_blank", rel: "noreferrer" }, "Open on GitHub ↗"), " · ",
+      h("a", { href: `${pr.url}/checks`, target: "_blank", rel: "noreferrer" }, "Checks ↗"),
+    ),
+    h("div", { class: "line" }, minePills(pr)),
+  );
+
+  const body = h("div", { class: "body" });
+  const notice = mineJobNotice(job, tasks);
+  if (notice) body.append(notice);
+
+  // Reviewers and assignee
+  const reviewerPills = [...new Set([...pr.requestedReviewers, ...pr.reviews.map((r) => r.login), ...team.filter((l) => l !== me)])].map((login) => {
+    const review = pr.reviews.find((r) => r.login === login);
+    if (review) return pill(`${login} · ${STATE_TEXT[review.state] ?? review.state.toLowerCase()}`, STATE_TONE[review.state] || "");
+    if (pr.requestedReviewers.includes(login)) return pill(`${login} · requested`, "blue");
+    return pill(`${login} · not requested`, "", "On your team list");
+  });
+  const teamTodo = [s.missingReviewers.length && `request ${s.missingReviewers.map((l) => `@${l}`).join(", ")}`, state.detail.assignSelf && s.needsAssign && "assign you"].filter(Boolean);
+  body.append(
+    card("Reviewers", teamTodo.length ? "amber" : "green",
+      h("div", { class: "line" }, reviewerPills.length ? reviewerPills : h("span", { class: "dim" }, "Nobody yet")),
+      h("div", { class: "line" }, h("span", { class: "dim" }, "Assignees: "), pr.assignees.length ? pr.assignees.map((a) => pill(a === me ? "you" : a)) : h("span", { class: "dim" }, "none")),
+      h("div", { class: "card-actions" },
+        actionButton("team", "Add team + assign me", { primary: teamTodo.length > 0, disabled: !teamTodo.length, title: teamTodo.length ? `Will ${teamTodo.join(" and ")}` : "Already done" }),
+        h("span", { class: "dim" }, teamTodo.length ? `Will ${teamTodo.join(" and ")}.` : team.length ? "Your team is on it and you are assigned." : "Set myPrs.reviewers in config.local.json."),
+      ),
+    ),
+  );
+
+  // CI
+  const seen = new Set();
+  const failing = s.failing.filter((c) => !seen.has(`${c.name}|${c.url}`) && seen.add(`${c.name}|${c.url}`));
+  body.append(
+    card(`Checks · ${CI_TEXT[s.ci]}`, CI_TONE[s.ci] || "",
+      h("div", { class: "dim" }, `${s.passed} passed · ${failing.length} failed · ${s.pending} running`),
+      failing.length > 0 && h("ul", { class: "checks" }, failing.map((c) => h("li", {}, pill("failed", "red"), " ", c.url ? h("a", { href: c.url, target: "_blank", rel: "noreferrer" }, `${c.name} ↗`) : c.name))),
+      failing.length > 0 &&
+        h("div", { class: "card-actions" },
+          taskButton("ci", "Fix CI with Claude", `Claude reads the failing checks' logs (${failing.map((c) => c.name).join(", ")}), fixes the cause, and skips failures that are flaky or not from this PR.`, true),
+          actionButton("rerun", "Re-run failed jobs", { disabled: !failing.some((c) => c.runId), title: "Re-runs the failed jobs of each GitHub Actions run" }),
+        ),
+    ),
+  );
+
+  // Branch
+  const behind = pr.behindBy ?? (s.behind ? 1 : 0);
+  const branchTone = s.conflicts ? "red" : behind ? "amber" : "green";
+  const branchText = s.conflicts
+    ? `Conflicts with ${pr.baseRef}`
+    : behind
+      ? `${pr.behindBy ?? "Some"} commit${pr.behindBy === 1 ? "" : "s"} behind ${pr.baseRef}`
+      : s.mergeable === "UNKNOWN"
+        ? "GitHub is still checking mergeability"
+        : `Up to date with ${pr.baseRef}`;
+  body.append(
+    card(`Branch · ${branchText}`, branchTone,
+      h("div", { class: "dim" }, `Merge state: ${String(s.mergeState ?? "unknown").toLowerCase()}`),
+      (s.conflicts || behind > 0) &&
+        h("div", { class: "card-actions" },
+          !s.conflicts && actionButton("update-branch", "Update branch", { primary: true, title: `Merges ${pr.baseRef} into ${pr.headRef} on GitHub` }),
+          taskButton("conflicts", s.conflicts ? "Resolve conflicts with Claude" : "Merge base with Claude", `Claude merges origin/${pr.baseRef} into ${pr.headRef}, resolves each conflict keeping both sides' intent, runs the type check and lint on what it touched, and pushes the merge.`, s.conflicts),
+        ),
+    ),
+  );
+
+  // Comments
+  const threads = s.openThreads;
+  body.append(
+    card(`Comments · ${threads.length ? `${threads.length} unresolved, ${s.awaitingMe} waiting on you` : "none open"}`, s.awaitingMe ? "amber" : "green",
+      threads.length > 0 &&
+        h("ul", { class: "threads" }, threads.map((t) =>
+          h("li", {},
+            pill(t.awaitingMe ? "Your turn" : "You replied", t.awaitingMe ? "amber" : ""), t.outdated && pill("Outdated"), " ",
+            h("code", {}, `${t.path}${t.line ? `:${t.line}` : ""}`), " ", h("span", { class: "dim" }, `@${t.by}${t.isBot ? " (bot)" : ""}: `),
+            h("a", { href: t.url, target: "_blank", rel: "noreferrer" }, t.excerpt), t.replies ? h("span", { class: "dim" }, ` (${t.replies} repl${t.replies === 1 ? "y" : "ies"})`) : null,
+          ),
+        )),
+      threads.length > 0 &&
+        h("div", { class: "card-actions" },
+          taskButton("address", "Address comments with Claude", `Claude reads the ${threads.length} unresolved thread${threads.length === 1 ? "" : "s"}, changes the code where a comment is right, pushes, and gives you a suggested reply for each thread. You post the replies.`, s.awaitingMe > 0),
+          h("a", { class: "btn", href: `${pr.url}/files`, target: "_blank", rel: "noreferrer" }, "Reply on GitHub ↗"),
+        ),
+    ),
+  );
+
+  root.replaceChildren(head, body);
+  root.scrollTop = scroll;
+};
+
+await setMode(startMode, { open: fromHash || null });

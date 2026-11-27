@@ -198,3 +198,22 @@ details.section[open] > .content { animation: rise 0.2s ease both; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- my PRs ---------- */
+.top .mode button { padding: 4px 12px; font-size: 13px; }
+.top .mode button.on { background: var(--accent); }
+.card { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px; }
+.card.green { border-left-color: var(--green); }
+.card.amber { border-left-color: var(--amber); }
+.card.red { border-left-color: var(--red); }
+.card.blue { border-left-color: var(--blue); }
+.card-title { font-weight: 700; margin-bottom: 4px; }
+.card .line { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.card-actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card ul { margin: 8px 0 0; padding-left: 0; list-style: none; }
+.card li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.notice.green { border-left-color: var(--green); }
+details.notice.summary { display: block; }
+details.notice.summary summary { cursor: pointer; }
+details.notice.summary .content { margin: 8px 0; overflow-wrap: anywhere; }
+a.btn { display: inline-block; text-decoration: none; }

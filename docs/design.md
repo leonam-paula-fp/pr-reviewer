@@ -116,6 +116,29 @@ goes to `data/jobs/<pr>-<time>.log`. One job per PR at a time, a 30 minute cap. 
 job is "done" when the process exits; the app then re-reads the reviews folder. A
 "Not logged in" exit is reported as such, with the copy-prompt fallback.
 
+## My PRs mode
+
+Added 2026-11-27. A switch in the header ("To review" / "My PRs") turns the app around:
+the list shows the owner's own open PRs and what each one needs from them.
+
+- Groups: **Needs you** (failing CI, conflicts, a thread whose last word is not the
+  owner's, or changes requested), **Waiting on reviewers**, **Approved, ready to merge**,
+  **Drafts**.
+- Data: one GraphQL search (`author:<me>`) with `mergeable`, `mergeStateStatus`,
+  `reviewDecision`, the head commit's `statusCheckRollup` and `reviewThreads`. "Behind by N"
+  comes from the REST compare API, because GitHub reports `BLOCKED` before `BEHIND`.
+- Direct GitHub actions, one click each: **Add team + assign me** (requests only the
+  configured reviewers who are neither requested nor have reviewed; assigns the owner if
+  not yet), **Update branch** (`PUT pulls/<n>/update-branch` with `expected_head_sha`,
+  refused when there are conflicts), **Re-run failed jobs** (per workflow run).
+- Claude jobs, after one confirmation: **Address comments**, **Fix CI**, **Resolve
+  conflicts**. Same runner as reviews (one job per PR, any kind). Each prompt makes Claude
+  work in its own worktree under the job's scratch folder, push to the PR branch without
+  force, and never merge, post, reply, resolve or re-request. The final summary, with a
+  suggested reply per thread for "Address comments", is shown on the PR.
+- Every action re-reads the PR first and refuses PRs that are closed or not the owner's.
+- Config: `myPrs.reviewers` (logins), `myPrs.assignSelf`, `claude.addressSkill`.
+
 ## Tests
 
 `node --test`: the parser against real review-file shapes, diff anchoring, grouping,

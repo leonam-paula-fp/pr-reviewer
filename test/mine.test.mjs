@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createMine, mineStatus } from "../lib/mine.mjs";
+import { taskPrompt } from "../lib/tasks.mjs";
+
+const base = (over = {}) => ({
+  number: 7,
+  title: "T",
+  url: "u",
+  state: "OPEN",
+  isDraft: false,
+  baseRef: "master",
+  headRef: "feat/x",
+  headSha: "abc1234",
+  updatedAt: "2026-11-27T00:00:00Z",
+  author: "me",
+  requestedReviewers: [],
+  assignees: [],
+  latestReviews: [],
+  mergeable: "MERGEABLE",
+  mergeState: "CLEAN",
+  reviewDecision: "REVIEW_REQUIRED",
+  checks: [{ name: "Jest", state: "pass", url: "c", runId: 1 }],
+  threads: [],
+  ...over,
+});
+
+const thread = (logins, resolved = false) => ({
+  resolved,
+  outdated: false,
+  path: "a.ts",
+  line: 3,
+  total: logins.length,
+  comments: logins.map((login) => ({ login, isBot: false, body: "please fix", url: `t-${login}` })),
+});
+
+test("a clean PR waits on reviewers and lists who is missing", () => {
+  const s = mineStatus(base({ requestedReviewers: ["a"], latestReviews: [{ login: "b", state: "COMMENTED" }] }), { me: "me", team: ["a", "b", "c", "me"] });
+  assert.equal(s.group, "waiting");
+  assert.deepEqual(s.missingReviewers, ["c"]);
+  assert.equal(s.needsAssign, true);
+});
+
+test("failing CI, conflicts and unanswered threads each put a PR in Needs you", () => {
+  const me = { me: "me" };
+  assert.equal(mineStatus(base({ checks: [{ name: "Lint", state: "fail" }] }), me).group, "action");
+  assert.equal(mineStatus(base({ mergeable: "CONFLICTING", mergeState: "DIRTY" }), me).group, "action");
+  const s = mineStatus(base({ threads: [thread(["rev"]), thread(["rev", "me"]), thread(["rev"], true)] }), me);
+  assert.equal(s.group, "action");
+  assert.equal(s.openThreads.length, 2);
+  assert.equal(s.awaitingMe, 1);
+  const replied = mineStatus(base({ threads: [thread(["rev", "me"])] }), me);
+  assert.equal(replied.group, "waiting");
+});
+
+test("drafts and approved PRs get their own groups", () => {
+  assert.equal(mineStatus(base({ isDraft: true, checks: [{ name: "x", state: "fail" }] }), { me: "me" }).group, "draft");
+  assert.equal(mineStatus(base({ reviewDecision: "APPROVED" }), { me: "me" }).group, "ready");
+});
+
+const fakeGithub = (pr) => {
+  const calls = [];
+  return {
+    calls,
+    me: "me",
+    myPrs: async () => [pr],
+    myPr: async () => pr,
+    requestReviewers: async (n, l) => calls.push(["reviewers", n, l]),
+    addAssignees: async (n, l) => calls.push(["assign", n, l]),
+    updateBranch: async (n, sha) => calls.push(["update", n, sha]),
+    rerunFailedJobs: async (id) => calls.push(["rerun", id]),
+  };
+};
+
+test("Add team requests only the missing reviewers and assigns me once", async () => {
+  const github = fakeGithub(base({ requestedReviewers: ["a"] }));
+  const mine = createMine({ github, team: ["a", "b", "c"], repo: "o/r" });
+  const result = await mine.act(7, "team");
+  assert.deepEqual(github.calls, [["reviewers", 7, ["b", "c"]], ["assign", 7, ["me"]]]);
+  assert.match(result.message, /@b, @c/);
+});
+
+test("Add team does nothing when everything is in place", async () => {
+  const github = fakeGithub(base({ requestedReviewers: ["a"], assignees: ["me"] }));
+  const mine = createMine({ github, team: ["a"], repo: "o/r" });
+  assert.match((await mine.act(7, "team")).message, /Nothing to do/);
+  assert.deepEqual(github.calls, []);
+});
+
+test("actions refuse other people's PRs, closed PRs, and conflicts for update-branch", async () => {
+  const theirs = createMine({ github: fakeGithub(base({ author: "dev" })), repo: "o/r" });
+  await assert.rejects(theirs.act(7, "team"), { code: "not_mine" });
+  const closed = createMine({ github: fakeGithub(base({ state: "MERGED" })), repo: "o/r" });
+  await assert.rejects(closed.act(7, "team"), { code: "not_open" });
+  const conflicted = fakeGithub(base({ mergeable: "CONFLICTING" }));
+  await assert.rejects(createMine({ github: conflicted, repo: "o/r" }).act(7, "update-branch"), { code: "conflicts" });
+  assert.deepEqual(conflicted.calls, []);
+  await assert.rejects(theirs.act(7, "nope"), { code: "unknown_action" });
+});
+
+test("update-branch passes the head sha so GitHub refuses a moved branch", async () => {
+  const github = fakeGithub(base());
+  await createMine({ github, repo: "o/r" }).act(7, "update-branch");
+  assert.deepEqual(github.calls, [["update", 7, "abc1234"]]);
+});
+
+test("Claude tasks start a job of that kind with a prompt that forbids posting and force-pushing", async () => {
+  const pr = base({ checks: [{ name: "Lint", state: "fail", url: "l", runId: 9 }], threads: [thread(["rev"])] });
+  const started = [];
+  const runner = { start: (n, opts) => (started.push([n, opts.kind, opts.prompt({ scratchDir: "/s" })]), { status: "running", kind: opts.kind }), kinds: () => ({}), get: () => null };
+  const mine = createMine({ github: fakeGithub(pr), runner, repo: "o/r", addressSkill: "addr" });
+  await mine.act(7, "ci");
+  await mine.act(7, "address");
+  await assert.rejects(mine.act(7, "conflicts"), { code: "nothing" });
+  assert.deepEqual(started.map(([n, k]) => [n, k]), [[7, "ci"], [7, "address"]]);
+  for (const [, , prompt] of started) {
+    assert.match(prompt, /git worktree add --detach \/s\/wt origin\/feat\/x/);
+    assert.match(prompt, /Never force-push/);
+    assert.match(prompt, /Do not merge the PR\. Do not post/);
+  }
+  assert.match(started[0][2], /- Lint: l/);
+  assert.match(started[1][2], /`addr` skill/);
+  assert.match(taskPrompt("conflicts", { pr, repo: "o/r", scratchDir: "/s" }), /merge `origin\/master`/);
+});

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { configProblems, loadConfig } from "./lib/config.mjs";
 import { createGithub } from "./lib/github.mjs";
+import { createMine } from "./lib/mine.mjs";
 import { PostError } from "./lib/post.mjs";
 import { createRunner } from "./lib/runner.mjs";
 import { createService } from "./lib/service.mjs";
@@ -37,9 +38,17 @@ const runner = demo?.runner ?? createRunner({
   repo: config.repo,
   skill: config.claude.skill,
   timeoutMs: (config.claude.timeoutMinutes ?? 30) * 60_000,
-  onFinish: (job) => console.log(`[review] PR #${job.number} ${job.status}${job.error ? `: ${job.error.message}` : ""}`),
+  onFinish: (job) => console.log(`[${job.kind}] PR #${job.number} ${job.status}${job.error ? `: ${job.error.message}` : ""}`),
 });
 const service = createService({ github, store, runner });
+const mine = createMine({
+  github,
+  runner,
+  repo: demo ? "acme/storefront" : config.repo,
+  team: config.myPrs?.reviewers ?? [],
+  assignSelf: config.myPrs?.assignSelf ?? true,
+  addressSkill: config.claude.addressSkill ?? "",
+});
 
 const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
@@ -87,6 +96,21 @@ const handle = async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/api/inbox") {
     return send(res, 200, await service.inbox({ refresh: url.searchParams.has("refresh") }));
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/mine") {
+    return send(res, 200, await mine.list({ refresh: url.searchParams.has("refresh") }));
+  }
+  const mineMatch = url.pathname.match(/^\/api\/mine\/(\d+)(?:\/([a-z-]+))?$/);
+  if (mineMatch) {
+    const number = Number(mineMatch[1]);
+    if (req.method === "GET" && !mineMatch[2]) return send(res, 200, await mine.detail(number));
+    if (req.method !== "POST" || !mineMatch[2]) return send(res, 405, { error: "Method not allowed." });
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return send(res, 415, { error: "JSON only." });
+    await readJson(req);
+    const result = await mine.act(number, mineMatch[2]);
+    console.log(`[mine] PR #${number} ${mineMatch[2]}: ${result.message ?? `job ${result.job?.status}`}`);
+    return send(res, 200, result);
   }
 
   const match = url.pathname.match(/^\/api\/pr\/(\d+)(?:\/(preview|post|review|job))?$/);
