@@ -81,9 +81,11 @@ key by key.
 | `claude.skill` | Name of the review skill the prompt asks for | `pr-review` |
 | `claude.extraArgs` | Extra arguments for the command | `["--permission-mode", "auto"]` |
 | `claude.timeoutMinutes` | A background review is stopped after this long | `30` |
+| `claude.addressSkill` | Skill the *Address comments* prompt asks for | none |
+| `claude.desktopApp` | Claude desktop app that opens *My PRs* sessions, by name | the default `claude://` handler |
 
 Only `repo` and `ghUser` are needed for the inbox and for posting a verdict. The
-`claude.*` keys matter only for *Review with Claude*.
+`claude.*` keys matter only for *Review with Claude* and the Claude actions in *My PRs*.
 
 ## Saved review files
 
@@ -115,7 +117,7 @@ a note.
 
 ## How it connects to Claude
 
-The app never calls an AI API and holds no API key. It touches Claude in two places.
+The app never calls an AI API and holds no API key. It touches Claude in three places.
 
 **Reading review files.** The app parses whatever Markdown files are in `reviewsDir`.
 It does not care what wrote them: a scheduled routine, a review you ran by hand, or the
@@ -153,6 +155,14 @@ the app cannot use the alias. Leave `claude.command` as `claude` and put the fol
 
 Claude only writes review files. Posting is always done by the app, after you tick and
 confirm.
+
+**The Claude actions in *My PRs*** (*Fix CI*, *Resolve conflicts*, *Address comments*)
+do not run in the background. The confirmation shows the full prompt; *Open in Claude
+Code* then opens `claude://code/new?q=<prompt>&folder=<claude.cwd>`, which starts a new
+session in the Claude desktop app with that prompt filled in and that folder picked.
+Nothing runs until you press send there, and you follow, steer and approve the work in
+that session. Set `claude.desktopApp` when more than one app handles `claude://`. On
+systems other than macOS, copy the prompt from the confirmation instead.
 
 ## Posting safely
 

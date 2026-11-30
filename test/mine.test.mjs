@@ -105,21 +105,57 @@ test("update-branch passes the head sha so GitHub refuses a moved branch", async
   assert.deepEqual(github.calls, [["update", 7, "abc1234"]]);
 });
 
-test("Claude tasks start a job of that kind with a prompt that forbids posting and force-pushing", async () => {
+test("Claude tasks open a Claude Code session with a prompt that forbids force-pushing and asks before posting", async () => {
   const pr = base({ checks: [{ name: "Lint", state: "fail", url: "l", runId: 9 }], threads: [thread(["rev"])] });
-  const started = [];
-  const runner = { start: (n, opts) => (started.push([n, opts.kind, opts.prompt({ scratchDir: "/s" })]), { status: "running", kind: opts.kind }), kinds: () => ({}), get: () => null };
-  const mine = createMine({ github: fakeGithub(pr), runner, repo: "o/r", addressSkill: "addr" });
-  await mine.act(7, "ci");
+  const opened = [];
+  const runner = { start: () => assert.fail("no background job"), kinds: () => ({}), get: () => null };
+  const openSession = async ({ prompt, kind, number }) => (opened.push([number, kind, prompt]), { opened: true });
+  const mine = createMine({ github: fakeGithub(pr), runner, openSession, repo: "o/r", addressSkill: "addr" });
+  const result = await mine.act(7, "ci");
+  assert.match(result.message, /Opened a new Claude Code session/);
+  assert.equal(result.job, undefined);
   await mine.act(7, "address");
   await assert.rejects(mine.act(7, "conflicts"), { code: "nothing" });
-  assert.deepEqual(started.map(([n, k]) => [n, k]), [[7, "ci"], [7, "address"]]);
-  for (const [, , prompt] of started) {
-    assert.match(prompt, /git worktree add --detach \/s\/wt origin\/feat\/x/);
+  assert.deepEqual(opened.map(([n, k]) => [n, k]), [[7, "ci"], [7, "address"]]);
+  for (const [, , prompt] of opened) {
+    assert.match(prompt, /git checkout --detach origin\/feat\/x/);
     assert.match(prompt, /Never force-push/);
-    assert.match(prompt, /Do not merge the PR\. Do not post/);
+    assert.match(prompt, /Do not merge the PR\. Ask me before you post/);
+    assert.doesNotMatch(prompt, /unattended/);
   }
-  assert.match(started[0][2], /- Lint: l/);
-  assert.match(started[1][2], /`addr` skill/);
-  assert.match(taskPrompt("conflicts", { pr, repo: "o/r", scratchDir: "/s" }), /merge `origin\/master`/);
+  assert.match(opened[0][2], /- Lint: l/);
+  assert.match(opened[1][2], /`addr` skill/);
+  assert.match(taskPrompt("conflicts", { pr, repo: "o/r" }), /merge `origin\/master`/);
+});
+
+test("a failure to open the desktop app is reported, and detail carries each task's prompt", async () => {
+  const pr = base({ checks: [{ name: "Lint", state: "fail", url: "l", runId: 9 }] });
+  const openSession = async () => {
+    throw new Error("Unable to find application");
+  };
+  const mine = createMine({ github: fakeGithub(pr), openSession, repo: "o/r" });
+  await assert.rejects(mine.act(7, "ci"), { code: "session_failed" });
+  const detail = await mine.detail(7);
+  assert.deepEqual(Object.keys(detail.prompts).sort(), ["address", "ci", "conflicts"]);
+  assert.match(detail.prompts.ci, /- Lint: l/);
+});
+
+test("the session link carries the prompt and folder the desktop app reads", async () => {
+  const { sessionUrl, createSessionOpener } = await import("../lib/session.mjs");
+  const url = new URL(sessionUrl({ prompt: "Fix #7 & push", folder: "/repo dir" }));
+  assert.equal(url.protocol, "claude:");
+  assert.equal(url.host, "code");
+  assert.equal(url.pathname, "/new");
+  assert.equal(url.searchParams.get("q"), "Fix #7 & push");
+  assert.equal(url.searchParams.get("folder"), "/repo dir");
+  const calls = [];
+  const spawn = (cmd, args) => {
+    calls.push([cmd, args]);
+    const handlers = {};
+    setImmediate(() => handlers.close?.(0));
+    return { on: (event, fn) => (handlers[event] = fn), stderr: null };
+  };
+  const open = createSessionOpener({ app: "Claude (Work)", folder: "/repo", spawn, platform: "darwin" });
+  assert.deepEqual(await open({ prompt: "p" }), { url: "claude://code/new?q=p&folder=%2Frepo", opened: true });
+  assert.deepEqual(calls, [["open", ["-a", "Claude (Work)", "claude://code/new?q=p&folder=%2Frepo"]]]);
 });

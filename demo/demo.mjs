@@ -314,5 +314,7 @@ export const createDemo = () => {
     },
   };
 
-  return { github, runner, reviewsDir, dataDir };
+  const openSession = async () => ({ opened: false });
+
+  return { github, runner, openSession, reviewsDir, dataDir };
 };

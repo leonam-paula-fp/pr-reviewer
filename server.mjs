@@ -10,6 +10,7 @@ import { createMine } from "./lib/mine.mjs";
 import { PostError } from "./lib/post.mjs";
 import { createRunner } from "./lib/runner.mjs";
 import { createService } from "./lib/service.mjs";
+import { createSessionOpener } from "./lib/session.mjs";
 import { createStore, expandHome } from "./lib/store.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -44,6 +45,7 @@ const service = createService({ github, store, runner });
 const mine = createMine({
   github,
   runner,
+  openSession: demo?.openSession ?? createSessionOpener({ app: config.claude.desktopApp ?? "", folder: expandHome(config.claude.cwd) }),
   repo: demo ? "acme/storefront" : config.repo,
   team: config.myPrs?.reviewers ?? [],
   assignSelf: config.myPrs?.assignSelf ?? true,

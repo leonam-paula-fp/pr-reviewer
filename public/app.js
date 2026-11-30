@@ -1053,17 +1053,26 @@ const act = async (action, button) => {
 };
 
 const confirmTask = (action, what) => {
-  const { pr, tasks } = state.detail;
-  const go = h("button", { class: "btn primary", onclick: () => { closeModal(); act(action); } }, `Start: ${tasks[action]}`);
+  const { pr, tasks, prompts } = state.detail;
+  const prompt = prompts?.[action] ?? "";
+  const go = h("button", { class: "btn primary", onclick: () => { closeModal(); act(action); } }, "Open in Claude Code");
+  const copy = h("button", {
+    class: "btn",
+    onclick: async () => {
+      await navigator.clipboard.writeText(prompt);
+      toast("Prompt copied.");
+    },
+  }, "Copy prompt");
   $("modal").replaceChildren(
     h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": tasks[action] },
       h("h3", {}, `${tasks[action]} on #${pr.number}`),
       h("div", { class: "scroll" },
         h("p", {}, what),
-        h("p", {}, "Claude works in a separate worktree, commits, and pushes to ", h("code", {}, pr.headRef), ". It does not force-push, merge, or post, reply to or resolve anything on GitHub."),
-        h("p", { class: "dim" }, "It runs in the background. You can leave this page; come back for its summary."),
+        h("p", {}, "This opens a new Claude Code session in the desktop app with the prompt below filled in. Nothing runs until you press send there, and you follow and steer every step in that session."),
+        h("p", {}, "The prompt has Claude work in a worktree, push to ", h("code", {}, pr.headRef), " without force-pushing, never merge, and ask you before it posts anything on GitHub."),
+        h("pre", { class: "prompt" }, prompt),
       ),
-      h("div", { class: "foot" }, h("span", { class: "spacer" }), h("button", { class: "btn", onclick: closeModal }, "Cancel"), go),
+      h("div", { class: "foot" }, h("span", { class: "spacer" }), h("button", { class: "btn", onclick: closeModal }, "Cancel"), copy, go),
     ),
   );
   $("modal").hidden = false;

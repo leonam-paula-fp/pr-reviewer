@@ -131,11 +131,15 @@ the list shows the owner's own open PRs and what each one needs from them.
   configured reviewers who are neither requested nor have reviewed; assigns the owner if
   not yet), **Update branch** (`PUT pulls/<n>/update-branch` with `expected_head_sha`,
   refused when there are conflicts), **Re-run failed jobs** (per workflow run).
-- Claude jobs, after one confirmation: **Address comments**, **Fix CI**, **Resolve
-  conflicts**. Same runner as reviews (one job per PR, any kind). Each prompt makes Claude
-  work in its own worktree under the job's scratch folder, push to the PR branch without
-  force, and never merge, post, reply, resolve or re-request. The final summary, with a
-  suggested reply per thread for "Address comments", is shown on the PR.
+- Claude actions: **Address comments**, **Fix CI**, **Resolve conflicts**. Changed
+  2026-11-30 from background `claude -p` jobs to Claude Code sessions, so the owner sees
+  and steers every step. The confirmation shows the full prompt (with a copy button);
+  confirming runs `open [-a <claude.desktopApp>] claude://code/new?q=<prompt>&folder=<claude.cwd>`,
+  which opens a new session in the desktop app with the prompt filled in. It does not run
+  until the owner presses send. Each prompt makes Claude work in a worktree (the
+  session's own, or a new one), push to the PR branch without force, never merge, and ask
+  before it posts, replies, resolves or re-requests anything on GitHub. "Review with
+  Claude" in the review inbox stays a background job: the app reads the file it writes.
 - Every action re-reads the PR first and refuses PRs that are closed or not the owner's.
 - Config: `myPrs.reviewers` (logins), `myPrs.assignSelf`, `claude.addressSkill`.
 
