@@ -74,6 +74,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 .search { padding: 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .search input { width: 100%; font: inherit; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+.sync-bar { display: flex; gap: 8px; align-items: center; }
+.sync-bar input { flex: 1; min-width: 0; width: auto; }
+.sync-bar .btn { white-space: nowrap; }
+.sync-list { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+.sync-list .pill { margin-left: 4px; }
 .filters { display: flex; flex-wrap: nowrap; gap: 4px; margin-top: 8px; align-items: center; overflow-x: auto; scrollbar-width: none; }
 .pick { flex: 0 0 auto; min-width: 44px; max-width: 220px; appearance: none; -webkit-appearance: none; field-sizing: content; font: inherit; font-size: 12px; color: var(--dim); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; background: var(--bg); cursor: pointer; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .pick.active { flex-shrink: 1; border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }

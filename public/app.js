@@ -933,7 +933,7 @@ let mineSearch = null;
 const renderMineList = () => {
   const root = $("inbox");
   const scroll = root.scrollTop;
-  mineSearch ??= h("div", { class: "search" },
+  mineSearch ??= h("div", { class: "search sync-bar" },
     h("input", {
       type: "search",
       placeholder: "Filter by number, title or branch",
@@ -946,6 +946,7 @@ const renderMineList = () => {
         input.setSelectionRange(...caret);
       },
     }),
+    h("button", { class: "btn", title: "Compare every open PR with its base and open one Claude Code session that updates them all", onclick: () => confirmSync() }, "Sync with base…"),
   );
   if (!state.mine) {
     root.replaceChildren(mineSearch, ...(state.mineError ? [h("div", { class: "empty" }, state.mineError)] : skeleton(8, "row")));
@@ -1076,6 +1077,77 @@ const confirmTask = (action, what) => {
     ),
   );
   $("modal").hidden = false;
+  go.focus();
+};
+
+const syncDialog = (...children) => {
+  $("modal").replaceChildren(h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "Sync with base" }, h("h3", {}, "Update your PRs with their base"), ...children));
+  $("modal").hidden = false;
+};
+
+const syncRowState = (pr) => {
+  const pills = [];
+  if (pr.conflicts) pills.push(pill("conflicts", "red"));
+  else if (pr.behindBy) pills.push(pill(`${pr.behindBy} behind`, "amber"));
+  else if (pr.behindBy == null) pills.push(pill("not compared", "amber"));
+  if (pr.parent) pills.push(pr.parentListed ? pill(`after #${pr.parent}`, "blue", `Stacked on #${pr.parent}: updated after it moves`) : pill(`on #${pr.parent}`, "blue", `Stacked on #${pr.parent}`));
+  if (pr.isDraft) pills.push(pill("draft"));
+  return pills;
+};
+
+const confirmSync = async () => {
+  const cancel = h("button", { class: "btn", onclick: closeModal }, "Cancel");
+  syncDialog(h("div", { class: "scroll" }, h("p", { class: "dim" }, "Comparing each open PR with its base on GitHub…"), skeleton(4, "row")), h("div", { class: "foot" }, h("span", { class: "spacer" }), cancel));
+  cancel.focus();
+  let plan;
+  try {
+    plan = await api("/api/mine/sync");
+  } catch (error) {
+    syncDialog(h("div", { class: "scroll" }, h("p", {}, `Could not read GitHub: ${error.message}`)), h("div", { class: "foot" }, h("span", { class: "spacer" }), h("button", { class: "btn", onclick: closeModal }, "Close")));
+    return;
+  }
+  if ($("modal").hidden) return;
+  if (!plan.prs.length) {
+    const close = h("button", { class: "btn primary", onclick: closeModal }, "Close");
+    syncDialog(h("div", { class: "scroll" }, h("p", {}, `All ${plan.upToDate} open PR${plan.upToDate === 1 ? " is" : "s are"} up to date with ${plan.upToDate === 1 ? "its base" : "their bases"}.`)), h("div", { class: "foot" }, h("span", { class: "spacer" }), close));
+    close.focus();
+    return;
+  }
+  const go = h("button", {
+    class: "btn primary",
+    onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const result = await api("/api/mine/sync", { id: plan.id });
+        closeModal();
+        toast(result.message);
+      } catch (error) {
+        e.currentTarget.disabled = false;
+        toast(error.message, 9000);
+      }
+    },
+  }, "Open in Claude Code");
+  const copy = h("button", {
+    class: "btn",
+    onclick: async () => {
+      await navigator.clipboard.writeText(plan.prompt);
+      toast("Prompt copied.");
+    },
+  }, "Copy prompt");
+  syncDialog(
+    h("div", { class: "scroll" },
+      h("p", {}, `${plan.prs.length} PR${plan.prs.length === 1 ? " needs" : "s need"} ${plan.prs.length === 1 ? "its" : "their"} base merged in${plan.upToDate ? `; ${plan.upToDate} already up to date` : ""}. In this order:`),
+      h("ul", { class: "sync-list" }, plan.prs.map((pr) =>
+        h("li", {},
+          h("a", { href: pr.url, target: "_blank", rel: "noreferrer" }, `#${pr.number}`), " ", pr.title, " ",
+          h("span", { class: "dim" }, h("code", {}, pr.headRef), " → ", h("code", {}, pr.baseRef)), " ", ...syncRowState(pr),
+        ),
+      )),
+      h("p", {}, "This opens one new Claude Code session in the desktop app with the prompt below filled in. Nothing runs until you press send there. Claude updates a PR on GitHub when it has no conflicts, and merges and resolves it in a worktree when it does. It never force-pushes, never merges a PR, and asks you before it posts anything on GitHub."),
+      h("pre", { class: "prompt" }, plan.prompt),
+    ),
+    h("div", { class: "foot" }, h("span", { class: "spacer" }), cancel, copy, go),
+  );
   go.focus();
 };
 

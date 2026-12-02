@@ -140,8 +140,18 @@ the list shows the owner's own open PRs and what each one needs from them.
   session's own, or a new one), push to the PR branch without force, never merge, and ask
   before it posts, replies, resolves or re-requests anything on GitHub. "Review with
   Claude" in the review inbox stays a background job: the app reads the file it writes.
+- **Sync with base** (list-level, added 2026-12-02): `GET /api/mine/sync` re-reads the
+  owner's open PRs and runs the compare API on each (5 at a time; ~15 s for a dozen).
+  It lists those with conflicts or `behind_by > 0`, plus any PR stacked on one of them
+  (its base is another listed PR's head), ordered parents first. The prompt is cached
+  under a random id for 15 minutes; `POST /api/mine/sync {id}` opens exactly that
+  prompt, so the session gets what the dialog showed. The prompt has Claude re-check
+  each PR live, use `update-branch` when there are no conflicts, merge in a worktree
+  otherwise, look for squash-artifact leaks and dropped base work, run the checks, push
+  fast-forward only, and update children after their parent.
 - Every action re-reads the PR first and refuses PRs that are closed or not the owner's.
-- Config: `myPrs.reviewers` (logins), `myPrs.assignSelf`, `claude.addressSkill`.
+- Config: `myPrs.reviewers` (logins), `myPrs.assignSelf`, `claude.addressSkill`,
+  `claude.stackSkill`.
 
 ## Tests
 

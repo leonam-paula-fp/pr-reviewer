@@ -9,6 +9,7 @@
     "cwd": "~/path/to/repo-checkout",
     "skill": "pr-review",
     "addressSkill": "",
+    "stackSkill": "",
     "extraArgs": ["--permission-mode", "auto"],
     "timeoutMinutes": 30
   },

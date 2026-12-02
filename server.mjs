@@ -50,6 +50,7 @@ const mine = createMine({
   team: config.myPrs?.reviewers ?? [],
   assignSelf: config.myPrs?.assignSelf ?? true,
   addressSkill: config.claude.addressSkill ?? "",
+  stackSkill: config.claude.stackSkill ?? "",
 });
 
 const STATIC = {
@@ -102,6 +103,15 @@ const handle = async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/api/mine") {
     return send(res, 200, await mine.list({ refresh: url.searchParams.has("refresh") }));
+  }
+  if (url.pathname === "/api/mine/sync") {
+    if (req.method === "GET") return send(res, 200, await mine.syncPlan());
+    if (req.method !== "POST") return send(res, 405, { error: "Method not allowed." });
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return send(res, 415, { error: "JSON only." });
+    const body = await readJson(req);
+    const result = await mine.sync(String(body.id ?? ""));
+    console.log(`[mine] sync: ${result.message}`);
+    return send(res, 200, result);
   }
   const mineMatch = url.pathname.match(/^\/api\/mine\/(\d+)(?:\/([a-z-]+))?$/);
   if (mineMatch) {

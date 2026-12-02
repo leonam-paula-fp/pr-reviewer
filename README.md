@@ -82,6 +82,7 @@ key by key.
 | `claude.extraArgs` | Extra arguments for the command | `["--permission-mode", "auto"]` |
 | `claude.timeoutMinutes` | A background review is stopped after this long | `30` |
 | `claude.addressSkill` | Skill the *Address comments* prompt asks for | none |
+| `claude.stackSkill` | Skill the *Sync with base* prompt asks for on stacked PRs | none |
 | `claude.desktopApp` | Claude desktop app that opens *My PRs* sessions, by name | the default `claude://` handler |
 
 Only `repo` and `ghUser` are needed for the inbox and for posting a verdict. The
@@ -163,6 +164,12 @@ session in the Claude desktop app with that prompt filled in and that folder pic
 Nothing runs until you press send there, and you follow, steer and approve the work in
 that session. Set `claude.desktopApp` when more than one app handles `claude://`. On
 systems other than macOS, copy the prompt from the confirmation instead.
+
+***Sync with base…***, next to the *My PRs* filter, works the same way for all your
+open PRs at once. It compares each one with its base on GitHub and lists the ones that
+are behind or in conflict, plus PRs stacked on those, parents first. Then it opens one
+session whose prompt updates each PR: GitHub's update-branch when there are no
+conflicts, and a local merge in a worktree when there are.
 
 ## Posting safely
 
