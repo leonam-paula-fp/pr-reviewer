@@ -21,31 +21,34 @@ test("ticket ids come from the title first, then Linear links in the body, then 
 const fakeFetch = (issues, calls) => async (url, init) => {
   const { variables } = JSON.parse(init.body);
   calls.push({ url, auth: init.headers.authorization, filter: variables.filter });
-  const wanted = variables.filter.or.flatMap((f) => f.number.in.map((n) => `${f.team.key.eq}-${n}`));
+  const wanted = variables.filter.number.in.map((n) => `${variables.filter.team.key.eq}-${n}`);
   return { ok: true, status: 200, json: async () => ({ data: { issues: { nodes: issues.filter((i) => wanted.includes(i.identifier)) } } }) };
 };
 
 const issue = (identifier, name, type, color = "#f2c94c") => ({ identifier, title: `Title of ${identifier}`, url: `https://linear.app/acme/issue/${identifier}`, state: { name, type, color } });
 
-test("lookup groups ids by team, sends the key, caches found and missing tickets", async () => {
+test("lookup sends one plain filter per team, sends the key, caches found and missing tickets", async () => {
   const calls = [];
   let clock = 0;
   const linear = createLinear({ apiKey: "lin_api_x", fetchImpl: fakeFetch([issue("ABC-1", "In Review", "started")], calls), now: () => clock });
   const first = await linear.lookup(["ABC-1", "ABC-2", "XYZ-3"]);
   assert.equal(first.get("ABC-1").state, "In Review");
   assert.equal(first.get("ABC-2"), null);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].auth, "lin_api_x");
-  assert.deepEqual(calls[0].filter.or, [
-    { team: { key: { eq: "ABC" } }, number: { in: [1, 2] } },
-    { team: { key: { eq: "XYZ" } }, number: { in: [3] } },
-  ]);
+  assert.deepEqual(
+    calls.map((c) => c.filter),
+    [
+      { team: { key: { eq: "ABC" } }, number: { in: [1, 2] } },
+      { team: { key: { eq: "XYZ" } }, number: { in: [3] } },
+    ],
+  );
 
   await linear.lookup(["ABC-1", "ABC-2"]);
-  assert.equal(calls.length, 1, "served from cache");
+  assert.equal(calls.length, 2, "served from cache");
   clock = 10 * 60_000;
   await linear.lookup(["ABC-1"]);
-  assert.equal(calls.length, 2, "re-read after the cache expires");
+  assert.equal(calls.length, 3, "re-read after the cache expires");
 });
 
 test("without a key Linear is off, and an error keeps the last known state", async () => {
