@@ -9,7 +9,7 @@ import { classifyPr } from "../lib/classify.mjs";
 import { anchorFinding, buildFileIndex, parsePatch } from "../lib/diff.mjs";
 import { parseReview } from "../lib/parse-review.mjs";
 import { buildReview, ledgerConflicts, PostError, remoteDuplicates } from "../lib/post.mjs";
-import { expandHome } from "../lib/store.mjs";
+import { expandHome, REVIEW_FILE } from "../lib/store.mjs";
 
 const REVIEWS_ROOT = expandHome(loadConfig(join(dirname(fileURLToPath(import.meta.url)), "..")).reviewsDir);
 
@@ -118,12 +118,12 @@ test("self-reviews are recognised", () => {
   assert.equal(r.verdict, null);
 });
 
-test("every saved review file on this machine parses", { skip: !existsSync(REVIEWS_ROOT) }, () => {
+test("every saved review file the app reads on this machine parses", { skip: !existsSync(REVIEWS_ROOT) }, () => {
   const root = REVIEWS_ROOT;
   let files = 0;
   for (const dir of readdirSync(root)) {
     if (!/^\d+$/.test(dir)) continue;
-    for (const name of readdirSync(join(root, dir)).filter((n) => n.endsWith(".md"))) {
+    for (const name of readdirSync(join(root, dir)).filter((n) => REVIEW_FILE.test(n))) {
       const text = readFileSync(join(root, dir, name), "utf8");
       const r = parseReview(text);
       files += 1;
