@@ -13,6 +13,9 @@
     "extraArgs": ["--permission-mode", "auto"],
     "timeoutMinutes": 30
   },
+  "linear": {
+    "apiKey": ""
+  },
   "myPrs": {
     "reviewers": [],
     "assignSelf": true

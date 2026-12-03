@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { configProblems, loadConfig } from "./lib/config.mjs";
 import { createGithub } from "./lib/github.mjs";
+import { createLinear } from "./lib/linear.mjs";
 import { createMine } from "./lib/mine.mjs";
 import { PostError } from "./lib/post.mjs";
 import { createRunner } from "./lib/runner.mjs";
@@ -42,9 +43,12 @@ const runner = demo?.runner ?? createRunner({
   onFinish: (job) => console.log(`[${job.kind}] PR #${job.number} ${job.status}${job.error ? `: ${job.error.message}` : ""}`),
 });
 const service = createService({ github, store, runner });
+const linear = createLinear({ apiKey: demo ? "" : process.env.LINEAR_API_KEY || config.linear?.apiKey || "", endpoint: config.linear?.endpoint });
+if (!demo && !linear.enabled) console.log("Linear status is off: set linear.apiKey in config.local.json (or LINEAR_API_KEY) to show ticket status on My PRs.");
 const mine = createMine({
   github,
   runner,
+  linear,
   openSession: demo?.openSession ?? createSessionOpener({ app: config.claude.desktopApp ?? "", folder: expandHome(config.claude.cwd) }),
   repo: demo ? "acme/storefront" : config.repo,
   team: config.myPrs?.reviewers ?? [],

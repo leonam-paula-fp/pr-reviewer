@@ -84,9 +84,15 @@ key by key.
 | `claude.addressSkill` | Skill the *Address comments* prompt asks for | none |
 | `claude.stackSkill` | Skill the *Sync with base* prompt asks for on stacked PRs | none |
 | `claude.desktopApp` | Claude desktop app that opens *My PRs* sessions, by name | the default `claude://` handler |
+| `linear.apiKey` | A Linear personal API key (`LINEAR_API_KEY` in the environment wins). Turns on the ticket status pill in *My PRs* | none, pill off |
 
 Only `repo` and `ghUser` are needed for the inbox and for posting a verdict. The
 `claude.*` keys matter only for *Review with Claude* and the Claude actions in *My PRs*.
+
+With `linear.apiKey` set, each row in *My PRs* shows the Linear status of the PR's
+ticket. The ticket is the first identifier (`ABC-123`) in the PR title, then the first
+`linear.app/.../issue/ABC-123` link in the body, then an identifier in the branch name.
+The key only needs read access. Statuses are cached for two minutes.
 
 ## Saved review files
 

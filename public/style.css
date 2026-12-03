@@ -100,6 +100,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pill.amber { background: var(--amber-soft); color: var(--amber); }
 .pill.green { background: var(--green-soft); color: var(--green); }
 .pill.red { background: var(--red-soft); color: var(--red); }
+.pill.ticket { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 0 7px; font-weight: 500; }
+.pill.ticket .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--state, var(--dim)); flex: none; }
+.pill.ticket.completed .dot, .pill.ticket.started .dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--state) 25%, transparent); }
+.pill.ticket.canceled { color: var(--dim); }
+a.pill.ticket:hover { border-color: var(--accent); }
 
 .head { padding: 16px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .head h2 { margin: 0 0 6px; font-size: 17px; line-height: 1.3; }

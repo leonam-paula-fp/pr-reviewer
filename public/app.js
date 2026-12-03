@@ -912,9 +912,18 @@ const loadMine = async (refresh = false) => {
   renderInbox();
 };
 
-const minePills = (pr) => {
+const ticketPill = (ticket, { link = false } = {}) => {
+  if (!ticket) return null;
+  const tip = `${ticket.id}: ${ticket.title}\nLinear status: ${ticket.state}`;
+  const attrs = { class: `pill ticket ${ticket.type}`, title: tip, style: `--state: ${ticket.color}` };
+  const content = [h("span", { class: "dot" }), `${ticket.id} · ${ticket.state}`];
+  return link ? h("a", { ...attrs, href: ticket.url, target: "_blank", rel: "noreferrer" }, ...content, " ↗") : h("span", attrs, ...content);
+};
+
+const minePills = (pr, { link = false } = {}) => {
   const s = pr.status;
   return [
+    ticketPill(pr.ticket, { link }),
     pr.job && pill(JOB_TEXT[pr.job] ?? "Claude working…", "blue"),
     s.ci !== "none" && pill(s.ci === "fail" ? `${s.failing.length} check${s.failing.length === 1 ? "" : "s"} failing` : CI_TEXT[s.ci], CI_TONE[s.ci]),
     s.conflicts && pill("Conflicts", "red"),
@@ -936,7 +945,7 @@ const renderMineList = () => {
   mineSearch ??= h("div", { class: "search sync-bar" },
     h("input", {
       type: "search",
-      placeholder: "Filter by number, title or branch",
+      placeholder: "Filter by number, title, branch or ticket",
       oninput: (e) => {
         state.mineFilter = e.target.value;
         const input = e.target;
@@ -953,7 +962,7 @@ const renderMineList = () => {
     return;
   }
   const needle = state.mineFilter.trim().toLowerCase();
-  const visible = state.mine.prs.filter((pr) => !needle || `#${pr.number} ${pr.title} ${pr.headRef}`.toLowerCase().includes(needle));
+  const visible = state.mine.prs.filter((pr) => !needle || `#${pr.number} ${pr.title} ${pr.headRef} ${pr.ticket ? `${pr.ticket.id} ${pr.ticket.state}` : ""}`.toLowerCase().includes(needle));
   const nodes = [mineSearch];
   for (const [id, label] of MINE_GROUPS) {
     const prs = visible.filter((pr) => pr.status.group === id);
@@ -975,7 +984,8 @@ const renderMineList = () => {
   root.scrollTop = scroll;
   const needYou = state.mine.prs.filter((pr) => pr.status.group === "action").length;
   $("who").textContent = `@${state.mine.me} · ${total} open PR${total === 1 ? "" : "s"}${needYou ? `, ${needYou} need you` : ""}`;
-  $("fetched").textContent = `GitHub read ${ago(new Date(state.mine.fetchedAt).toISOString())}`;
+  const linearNote = state.mine.linear?.error ? ` · Linear unavailable: ${state.mine.linear.error}` : "";
+  $("fetched").textContent = `GitHub read ${ago(new Date(state.mine.fetchedAt).toISOString())}${linearNote}`;
 };
 
 const openMine = async (number) => {
@@ -1205,7 +1215,7 @@ const renderMineDetail = () => {
       h("a", { href: pr.url, target: "_blank", rel: "noreferrer" }, "Open on GitHub ↗"), " · ",
       h("a", { href: `${pr.url}/checks`, target: "_blank", rel: "noreferrer" }, "Checks ↗"),
     ),
-    h("div", { class: "line" }, minePills(pr)),
+    h("div", { class: "line" }, minePills(pr, { link: true })),
   );
 
   const body = h("div", { class: "body" });
